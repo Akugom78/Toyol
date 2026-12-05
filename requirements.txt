@@ -1,0 +1,9 @@
+﻿streamlit>=1.32.0
+openai>=1.14.0
+chromadb==0.5.0
+numpy<2.0.0
+pyarrow==16.1.0
+PyMuPDF
+python-dotenv
+duckduckgo-search>=6.1.0
+pysqlite3-binary>=0.5.3; sys_platform == "linux"
