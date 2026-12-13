@@ -6,9 +6,11 @@ import rag_chain
 import pymupdf
 
 load_dotenv()
-st.set_page_config(page_title="ATC RAG Assistant", layout="wide")
+st.set_page_config(page_title="Knowledge Assistance", layout="wide")
 
+# ==========================================
 # 1. AUTHENTICATION
+# ==========================================
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
@@ -25,8 +27,19 @@ if not st.session_state.authenticated:
             st.error("Invalid username or password")
     st.stop()
 
+# ==========================================
 # 2. SIDEBAR
-st.sidebar.title("✈️ ATC RAG Assistant")
+# ==========================================
+# Sidebar Logo (Replaces the 🧠 emoji)
+logo_path = next((p for p in ["caam_logo.png", "assets/caam_logo.png", "logo.png"] if os.path.exists(p)), None)
+if logo_path:
+    st.sidebar.image(logo_path, width=80)
+st.sidebar.title("Knowledge Assistance")
+
+is_drafting_mode = st.sidebar.toggle(
+    "📝 Document Drafting Mode",
+    help="Turn ON to draft SRAs, UOIs, ROIs, memos, etc."
+)
 
 if st.sidebar.button("🗑️ Clear Chat"):
     st.session_state.messages = []
@@ -69,25 +82,69 @@ if uploaded_file is not None:
     else:
         uploaded_text = st.session_state.get("uploaded_text", "")
 
-# 3. MAIN CHAT
-st.title("✈️ ATC RAG Assistant")
+# ==========================================
+# 3. MAIN HEADER + WELCOME NOTE
+# ==========================================
+# Inline Logo and Title
+col_logo, col_title = st.columns([1, 10])
+with col_logo:
+    if logo_path:
+        st.image(logo_path, width=70)
+with col_title:
+    st.title("Knowledge Assistance")
 
+# Initialize chat history
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+# Welcome Note (Only shows when chat is empty)
+if not st.session_state.messages:
+    st.markdown(
+        """
+        > Welcome! I am your **AI-powered ATC & Safety Documentation assistant**,
+        > grounded in the CAAM knowledge base. Here's what I can do:
+
+        - 📚 **Answer** questions from indexed manuals (MATS, CADs, AIP, etc.) **with source citations**.
+        - 🔍 **Cross-reference** proposals (SRA / UOI / ROI) against regulations and flag violations.
+        - 📝 **Draft** documents — toggle *Document Drafting Mode* in the sidebar.
+        - 🌐 **Fallback to ICAO** standards online when the answer isn't in the local documents.
+
+        *Tip: Upload a PDF in the sidebar to ask ad-hoc questions about it, and use the*
+        *📚 Knowledge Base* *expander to browse indexed documents.*
+        """
+    )
+    st.markdown("---")
+
+# ==========================================
+# 4. CHAT INTERFACE
+# ==========================================
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-if prompt := st.chat_input("Ask a question about ATC procedures..."):
+if prompt := st.chat_input("Ask a question or request a draft..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
-    
+
     with st.chat_message("assistant"):
         with st.spinner("Searching documents and thinking..."):
+            # Expand common aviation abbreviations for better vector retrieval
+            abbreviation_map = {
+                'svfr': 'Special VFR', 'ifr': 'Instrument Flight Rules',
+                'vfr': 'Visual Flight Rules', 'atco': 'Air Traffic Control Officer',
+                'uoi': 'Unit Operation Instruction', 'roi': 'Regional Operation Instruction',
+                'sra': 'Safety Risk Assessment', 'notam': 'Notice to Airmen',
+                'ssr': 'Secondary Surveillance Radar', 'ils': 'Instrument Landing System',
+                'smc': 'Surface Movement Control', 'adc': 'Aerodrome Control',
+            }
+            search_query = prompt
+            for abbr, full_text in abbreviation_map.items():
+                if abbr in prompt.lower():
+                    search_query += f" {full_text}"
+
             collection = vector_db.get_chroma_collection()
-            results = collection.query(query_texts=[prompt], n_results=10, include=["documents", "metadatas"])
+            results = collection.query(query_texts=[search_query], n_results=12, include=["documents", "metadatas"])
             docs_list = results["documents"][0]
             metas_list = results["metadatas"][0]
             context_with_refs = []
@@ -96,12 +153,12 @@ if prompt := st.chat_input("Ask a question about ATC procedures..."):
                 source = meta.get("source", "Unknown Source")
                 context_with_refs.append(f"[Source: {source}]\n{doc}")
             db_context = "\n\n---\n\n".join(context_with_refs)
-            
-            # CRITICAL FIX: Use st.write_stream to consume the generator
+
             response_text = st.write_stream(rag_chain.query_rag(
                 chat_history=st.session_state.messages,
                 context_with_refs=db_context,
-                uploaded_text=uploaded_text
+                uploaded_text=uploaded_text,
+                is_drafting_mode=is_drafting_mode
             ))
-                
+
     st.session_state.messages.append({"role": "assistant", "content": response_text})
