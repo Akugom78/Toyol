@@ -9,3 +9,4 @@ python-dotenv
 duckduckgo-search>=6.1.0
 pysqlite3-binary>=0.5.3; sys_platform == "linux"
 
+tokenizers<0.20.0
