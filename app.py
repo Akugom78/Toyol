@@ -30,8 +30,8 @@ if not st.session_state.authenticated:
 # ==========================================
 # 2. SIDEBAR
 # ==========================================
-# Sidebar Logo (Replaces the 🧠 emoji)
-logo_path = next((p for p in ["caam_logo.png", "assets/caam_logo.png", "logo.png"] if os.path.exists(p)), None)
+logo_path = next((p for p in ["caam_logo.png", "assets/caam_logo.png", "logo.png"]
+                  if os.path.exists(p)), None)
 if logo_path:
     st.sidebar.image(logo_path, width=80)
 st.sidebar.title("Knowledge Assistance")
@@ -85,7 +85,6 @@ if uploaded_file is not None:
 # ==========================================
 # 3. MAIN HEADER + WELCOME NOTE
 # ==========================================
-# Inline Logo and Title
 col_logo, col_title = st.columns([1, 10])
 with col_logo:
     if logo_path:
@@ -93,11 +92,9 @@ with col_logo:
 with col_title:
     st.title("Knowledge Assistance")
 
-# Initialize chat history
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Welcome Note (Only shows when chat is empty)
 if not st.session_state.messages:
     st.markdown(
         """
@@ -128,8 +125,8 @@ if prompt := st.chat_input("Ask a question or request a draft..."):
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
-        with st.spinner("Searching documents and thinking..."):
-            # Expand common aviation abbreviations for better vector retrieval
+        # --- Spinner ONLY around the slow retrieval, NOT around the stream ---
+        with st.spinner("Searching documents..."):
             abbreviation_map = {
                 'svfr': 'Special VFR', 'ifr': 'Instrument Flight Rules',
                 'vfr': 'Visual Flight Rules', 'atco': 'Air Traffic Control Officer',
@@ -137,6 +134,8 @@ if prompt := st.chat_input("Ask a question or request a draft..."):
                 'sra': 'Safety Risk Assessment', 'notam': 'Notice to Airmen',
                 'ssr': 'Secondary Surveillance Radar', 'ils': 'Instrument Landing System',
                 'smc': 'Surface Movement Control', 'adc': 'Aerodrome Control',
+                'tora': 'Take-Off Run Available', 'toda': 'Take-Off Distance Available',
+                'asda': 'Accelerate-Stop Distance Available', 'lda': 'Landing Distance Available',
             }
             search_query = prompt
             for abbr, full_text in abbreviation_map.items():
@@ -144,7 +143,8 @@ if prompt := st.chat_input("Ask a question or request a draft..."):
                     search_query += f" {full_text}"
 
             collection = vector_db.get_chroma_collection()
-            results = collection.query(query_texts=[search_query], n_results=12, include=["documents", "metadatas"])
+            results = collection.query(query_texts=[search_query], n_results=12,
+                                       include=["documents", "metadatas"])
             docs_list = results["documents"][0]
             metas_list = results["metadatas"][0]
             context_with_refs = []
@@ -154,11 +154,12 @@ if prompt := st.chat_input("Ask a question or request a draft..."):
                 context_with_refs.append(f"[Source: {source}]\n{doc}")
             db_context = "\n\n---\n\n".join(context_with_refs)
 
-            response_text = st.write_stream(rag_chain.query_rag(
-                chat_history=st.session_state.messages,
-                context_with_refs=db_context,
-                uploaded_text=uploaded_text,
-                is_drafting_mode=is_drafting_mode
-            ))
+        # --- Stream OUTSIDE the spinner to prevent the faded ghost text ---
+        response_text = st.write_stream(rag_chain.query_rag(
+            chat_history=st.session_state.messages,
+            context_with_refs=db_context,
+            uploaded_text=uploaded_text,
+            is_drafting_mode=is_drafting_mode
+        ))
 
     st.session_state.messages.append({"role": "assistant", "content": response_text})
